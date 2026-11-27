@@ -1,0 +1,48 @@
+{
+ "startup": [
+  {
+   "cmd": "docker compose up --build -d",
+   "out": " \u2714 Image elevation-aware-routing:latest       Built\n \u2714 Container jaunt-elevation-routing-router-1  Started"
+  },
+  {
+   "cmd": "curl -s http://localhost:8000/api/health | jq -c '{status, build_seconds, aware: .graphs.elevation_aware}'",
+   "out": "{\"status\":\"ok\",\"build_seconds\":1.07,\"aware\":{\"nodes\":20461,\"edges\":24206,\"elevated_edges\":1237,\"steps_edges\":330,\"elevator_edges\":11}}"
+  }
+ ],
+ "api": [
+  {
+   "cmd": "curl -s 'http://localhost:8000/api/route?origin=40.7127,-74.0044&destination=40.6999,-73.9900&mode=standard' | jq '.cues[].text'",
+   "out": "\"Head southwest on Centre Street.\"\n\"Bear left onto Brooklyn Bridge Promenade.\"\n\"Continue onto Brookyln Bridge Promenade.\"\n\"Bear right onto the footway.\"\n\"You have arrived.\""
+  },
+  {
+   "cmd": "curl -s 'http://localhost:8000/api/route?origin=40.7127,-74.0044&destination=40.6999,-73.9900&mode=elevation_aware' | jq '.cues[].text'",
+   "out": "\"Head west on Centre Street.\"\n\"Bear left onto Brooklyn Bridge Promenade.\"\n\"Continue onto the Brooklyn Bridge Promenade. The path climbs gradually ahead, about 10 m over the next 330 m.\"\n\"Stay on the Brooklyn Bridge Promenade for 1.7 km (about 22 min).\"\n\"You're at the highest point, about 41 m above the river. The path descends gradually from here.\"\n\"Take the stairs up, about 4 m.\"\n\"Continue through the covered passage.\"\n\"You have arrived, at street level.\""
+  },
+  {
+   "cmd": "curl -s 'http://localhost:8000/api/compare?origin=40.7127,-74.0044&destination=40.6999,-73.9900' | jq -c 'map_values({min: .summary.min_elevation_m, max: .summary.max_elevation_m})'",
+   "out": "{\"standard\":{\"min\":-2.4,\"max\":22.4},\"planar2d\":{\"min\":-2.8,\"max\":22.0},\"elevation_aware\":{\"min\":9.6,\"max\":41.0}}"
+  }
+ ],
+ "api2": [
+  {
+   "cmd": "curl -s 'http://localhost:8000/api/route?origin=40.7393,-74.0081&destination=40.7522,-74.0009&prefer=elevated' | jq -c '.segments[] | {class, name, length_m, ele_start_m, ele_end_m}' | head -6",
+   "out": "{\"class\":\"crossing\",\"name\":null,\"length_m\":3.5,\"ele_start_m\":3.3,\"ele_end_m\":3.4}\n{\"class\":\"street\",\"name\":\"Washington Street\",\"length_m\":29.2,\"ele_start_m\":3.4,\"ele_end_m\":3.3}\n{\"class\":\"underpass\",\"name\":null,\"length_m\":4.0,\"ele_start_m\":3.3,\"ele_end_m\":3.2}\n{\"class\":\"stairs\",\"name\":null,\"length_m\":37.4,\"ele_start_m\":3.2,\"ele_end_m\":12.4}\n{\"class\":\"elevated-path\",\"name\":\"High Line\",\"length_m\":1545.4,\"ele_start_m\":12.4,\"ele_end_m\":13.8}\n{\"class\":\"stairs\",\"name\":null,\"length_m\":16.1,\"ele_start_m\":13.8,\"ele_end_m\":4.6}"
+  },
+  {
+   "cmd": "curl -s 'http://localhost:8000/api/route?origin=40.7393,-74.0081&destination=40.7522,-74.0009&prefer=elevated' | jq -c '.elevation_profile[40:44][]'",
+   "out": "{\"distance_m\":279.8,\"elevation_m\":10.67,\"terrain_m\":0.77,\"class\":\"elevated-path\"}\n{\"distance_m\":290.6,\"elevation_m\":10.59,\"terrain_m\":0.5,\"class\":\"elevated-path\"}\n{\"distance_m\":301.3,\"elevation_m\":10.52,\"terrain_m\":0.61,\"class\":\"elevated-path\"}\n{\"distance_m\":312.0,\"elevation_m\":10.44,\"terrain_m\":2.03,\"class\":\"elevated-path\"}"
+  }
+ ],
+ "quality": [
+  {
+   "cmd": "curl -s http://localhost:8000/api/data-quality | jq -c '.vertical_conflicts[0], .unattached_elevators[0], .healed_ways[0]'",
+   "out": "{\"node\":8261123510,\"lat\":40.7438616,\"lon\":-74.0069551,\"deck_ways\":[277945780],\"deck_names\":[],\"ground_ways\":[194923800],\"ground_names\":[\"10th Avenue\"]}\n{\"node\":5208498559,\"lat\":40.7434744,\"lon\":-74.0068419,\"repaired\":true,\"deck\":\"High Line\"}\n{\"way\":40534362,\"name\":\"Brooklyn Bridge Promenade\",\"rule\":\"same-name\",\"level\":1,\"run_size\":2,\"lat\":40.7011228,\"lon\":-73.9906112}"
+  }
+ ],
+ "tests": [
+  {
+   "cmd": ".venv/bin/python -m pytest -q 2>&1 | grep -v Warning | grep -v testclient | grep -vi 'docs:' | grep -v '^$' | tail -4",
+   "out": "........................                                                 [100%]\n=============================== warnings summary ===============================\ntests/test_api.py::test_health\n24 passed, 1 warning in 4.10s"
+  }
+ ]
+}

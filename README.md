@@ -11,6 +11,8 @@ level awareness and what this approach does instead:
 | `planar2d` | A naive 2D network where every geometric crossing is a junction, as you get from line geometry or GIS centrelines. It shows why topology matters. |
 | `elevation_aware` | This project. Healed level tags, cut vertical conflicts, per-level elevators, a structure elevation model, level-aware snapping, segment classes and level-change cues. |
 
+**Demo video:** [docs/media/demo.mp4](docs/media/demo.mp4) (4 min, narrated; subtitles in [demo.srt](docs/media/demo.srt)). It was recorded automatically from the running app by [demo/record.mjs](demo/record.mjs); to regenerate it, run `npm install && npm run record` in `demo/` while the app is running.
+
 Docs:
 - [WRITEUP.md](WRITEUP.md): the 2-page engineering write-up
 - [docs/RESEARCH.md](docs/RESEARCH.md): OSM tagging, routing engines, elevation data, what the real data looks like

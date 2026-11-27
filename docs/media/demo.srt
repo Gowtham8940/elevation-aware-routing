@@ -1,0 +1,71 @@
+1
+00:00:00,302 --> 00:00:15,957
+This is my prototype for Jaunt's elevation-aware pedestrian routing assignment. On the High Line and the Brooklyn Bridge, a walkway and a street share the same map coordinates, but they sit nine to forty metres apart. Normal routing treats the map as flat. This prototype doesn't.
+
+2
+00:00:16,559 --> 00:00:33,852
+I run three routers over the same real OpenStreetMap data. Standard behaves like OpenRouteService. Planar 2D turns every crossing into a junction. The elevation-aware router fixes the graph before routing, models deck heights, snaps to the right level, and generates level-aware cues.
+
+3
+00:00:34,453 --> 00:00:43,029
+Everything starts with docker compose up. The image ships the map extract and terrain tiles, and builds all three routing graphs in about one second.
+
+4
+00:00:43,633 --> 00:00:59,732
+This is the comparison page. Chelsea Market to the Vessel, preferring the High Line. On the left, the standard router turns onto Tenth Avenue and is on the High Line with no stairs. That's a real OpenStreetMap error: a plaza on the deck shares two nodes with Tenth Avenue below.
+
+5
+00:01:00,335 --> 00:01:16,892
+On the right, the elevation-aware route takes the stairs at West Sixteenth Street. The cues say: take the stairs up to the High Line at West Sixteenth Street, you'll climb about seven metres. And before the exit: in eighty metres, take the stairs or ramp down to West Thirtieth Street.
+
+6
+00:01:17,494 --> 00:01:27,523
+The elevation profile makes it obvious. Red, the baseline, stays at street level. Blue climbs the stairs onto the deck and stays about nine metres above the street.
+
+7
+00:01:28,125 --> 00:01:39,736
+For a wheelchair user, the step-free profile. The baseline still succeeds through the same bad junction, promising access that doesn't exist. The elevation-aware route uses the elevator instead.
+
+8
+00:01:40,339 --> 00:01:54,444
+A walker standing on the High Line, above West Sixteenth Street. Nearest-edge snapping puts them on the street below, then sends them up the stairs they're already standing above. With the level known, the elevation-aware route stays on the deck the whole way.
+
+9
+00:01:55,047 --> 00:02:01,708
+If the app doesn't know the level, auto mode assumes street level, which is the safe choice, and says so in a warning.
+
+10
+00:02:02,310 --> 00:02:12,515
+The Brooklyn Bridge, from City Hall to Cadman Plaza. The baseline samples a terrain model along the line, so its profile dips below zero. That's the East River bed.
+
+11
+00:02:13,117 --> 00:02:23,087
+The elevation-aware model climbs to forty-one metres at mid-span, classifies it as a bridge, and says: you're at the highest point, about forty-one metres above the river.
+
+12
+00:02:23,689 --> 00:02:39,392
+A route where the structure must not be used. In Dumbo, Dock Street runs directly beneath the bridge approach. The naive 2D router climbs straight onto the promenade overhead. The elevation-aware route stays on the street, and says: pass beneath the Brooklyn Bridge Promenade.
+
+13
+00:02:39,994 --> 00:02:56,951
+Incomplete data. Here, bridge and layer tags are deleted from every second High Line way. Chain healing restores them from the neighbouring ways, and the route stays on the deck. If the names are deleted too, healing has nothing to go on. That's a known limitation, and that scenario is designed to fail.
+
+14
+00:02:57,554 --> 00:03:15,293
+The HTTP API. Same request, two modes. The standard cues have no idea about levels. The elevation-aware cues describe the climb, the high point and the stairs. The compare endpoint shows the baseline going down to minus two point four metres, while the aware route reaches forty-one.
+
+15
+00:03:15,895 --> 00:03:32,669
+Each segment carries a class, a name, and start and end elevations, with a profile point every ten metres. The data quality endpoint lists what preprocessing found in OpenStreetMap: the Tenth Avenue junction it cut, the free-floating elevator it attached, and the tags it healed.
+
+16
+00:03:33,272 --> 00:03:42,030
+Validation. Twenty-four tests pass, covering eight scenarios, and each scenario also checks that the baseline failure is really reproduced.
+
+17
+00:03:42,632 --> 00:03:56,843
+The fix I document is the Tenth Avenue junction. My first rule only cut junctions on bridge-tagged decks, and missed this plaza, which is only tagged layer two. Adding a layer-gap rule fixed it. The route now takes the stairs, or the elevator.
+
+18
+00:03:57,445 --> 00:04:11,135
+Still open: decks with no tags and no name, no live elevator status, and deck heights that are estimates. Next, I'd use New York LiDAR for deck heights and write the healed graph back for OpenRouteService. Thanks for watching.
