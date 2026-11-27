@@ -1,0 +1,7 @@
+.venv
+.git
+**/__pycache__
+.pytest_cache
+docs/media
+*.mp4
+*.mov

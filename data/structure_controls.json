@@ -1,0 +1,4 @@
+{
+  "_comment": "Surveyed elevation control points, the equivalent of adding ele=* to OSM nodes. Each one pins the nearest deck node within radius_m. Empty by default: the prototype derives deck heights from OSM tags (abutments, step_count, ele, man_made=bridge height). Add entries here when a better source (NYC LiDAR, as-built drawings) is available.",
+  "controls": []
+}

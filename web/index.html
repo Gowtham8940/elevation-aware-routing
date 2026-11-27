@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elevation-aware routing</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f6f3; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6b66; --line: #e2e2dc;
+    --base: #d1495b; --aware: #2463eb; --terrain: #b9b6ab;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  header { padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: end; }
+  header h1 { font-size: 16px; margin: 0 12px 4px 0; }
+  label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; }
+  select, button { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); }
+  button { cursor: pointer; }
+  .hint { font-size: 12px; color: var(--muted); }
+  main { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px 16px; }
+  .col { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+  .col h2 { margin: 0; padding: 10px 12px; font-size: 14px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .tag { width: 10px; height: 10px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+  .map { height: 420px; }
+  .stats { padding: 8px 12px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; border-bottom: 1px solid var(--line); }
+  .stat b { display: block; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 11px; color: var(--muted); }
+  .classes { padding: 6px 12px; display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); min-height: 30px; }
+  .chip { font-size: 11px; padding: 2px 6px; border-radius: 10px; color: #fff; }
+  ol.cues { margin: 0; padding: 8px 12px 12px 34px; max-height: 280px; overflow: auto; }
+  ol.cues li { margin: 3px 0; }
+  ol.cues .d { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; margin-right: 6px; }
+  .warn { padding: 6px 12px; font-size: 12px; background: #fff7e0; border-bottom: 1px solid var(--line); }
+  .card { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  #chart { width: 100%; height: 220px; display: block; }
+  .ok { color: #157347; } .bad { color: var(--base); }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); flex-wrap: wrap; margin-bottom: 4px; }
+  .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 4px; }
+  #story ul { margin: 6px 0 0; padding-left: 18px; }
+  #classLegend { display: flex; flex-wrap: wrap; gap: 4px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } .map { height: 320px; } .stats { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Elevation-aware pedestrian routing</h1>
+  <label>Scenario<select id="scenario"><option value="">(click the map)</option></select></label>
+  <label>Baseline<select id="baseMode"><option value="standard">standard (OSM topology)</option><option value="planar2d">planar2d (naive 2D)</option></select></label>
+  <label>Prefer<select id="prefer"><option>none</option><option>elevated</option><option>ground</option></select></label>
+  <label>Profile<select id="profile"><option>walk</option><option>step_free</option></select></label>
+  <label>Origin level<select id="olevel"><option>auto</option><option>ground</option><option>elevated</option></select></label>
+  <label>Destination level<select id="dlevel"><option>auto</option><option>ground</option><option>elevated</option></select></label>
+  <button id="go">Route</button>
+  <span class="hint" id="hint">Pick a scenario, or click the map to set origin then destination.</span>
+</header>
+<main>
+  <section class="card" id="story" hidden></section>
+  <div class="col">
+    <h2><span><span class="tag" style="background:var(--base)"></span><span id="baseTitle">Standard 2D</span></span><span class="hint" id="baseDesc"></span></h2>
+    <div class="map" id="mapA"></div>
+    <div id="warnA"></div>
+    <div class="stats" id="statsA"></div>
+    <div class="classes" id="classesA"></div>
+    <ol class="cues" id="cuesA"></ol>
+  </div>
+  <div class="col">
+    <h2><span><span class="tag" style="background:var(--aware)"></span>Elevation-aware</span><span class="hint">levels, structures, level cues</span></h2>
+    <div class="map" id="mapB"></div>
+    <div id="warnB"></div>
+    <div class="stats" id="statsB"></div>
+    <div class="classes" id="classesB"></div>
+    <ol class="cues" id="cuesB"></ol>
+  </div>
+  <section class="card">
+    <div class="legend">
+      <span><i style="background:var(--base)"></i>baseline profile (DEM sampled along the line)</span>
+      <span><i style="background:var(--aware)"></i>elevation-aware profile</span>
+      <span><i style="background:var(--terrain)"></i>terrain under the aware route</span>
+      <span id="classLegend"></span>
+    </div>
+    <svg id="chart" viewBox="0 0 1000 220" preserveAspectRatio="none"></svg>
+  </section>
+</main>
+<script>
+const CLASS_COLORS = {
+  "street": "#6b7280", "path": "#16a34a", "crossing": "#a3a3a3", "stairs": "#f59e0b",
+  "ramp": "#ca8a04", "elevator": "#db2777", "elevated-path": "#2563eb", "bridge": "#7c3aed",
+  "underpass": "#0f172a"
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+$("classLegend").innerHTML = Object.entries(CLASS_COLORS).map(([c, col]) => `<span class="chip" style="background:${col}">${c}</span>`).join("");
+
+const tiles = () => L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+  { maxZoom: 19, attribution: "&copy; OpenStreetMap contributors" });
+const mapA = L.map("mapA").setView([40.7470, -74.0050], 15); tiles().addTo(mapA);
+const mapB = L.map("mapB").setView([40.7470, -74.0050], 15); tiles().addTo(mapB);
+let syncing = false;
+function sync(src, dst) {
+  src.on("move", () => { if (syncing) return; syncing = true; dst.setView(src.getCenter(), src.getZoom(), { animate: false }); syncing = false; });
+}
+sync(mapA, mapB); sync(mapB, mapA);
+
+let origin = null, destination = null, layers = [], markers = [], SCEN = {};
+
+function setPoints(o, d) {
+  origin = o; destination = d;
+  markers.forEach((m) => m.remove()); markers = [];
+  for (const [p, label] of [[o, "A"], [d, "B"]]) {
+    if (!p) continue;
+    for (const map of [mapA, mapB]) {
+      markers.push(L.marker(p).addTo(map).bindTooltip(label, { permanent: true, direction: "top" }));
+    }
+  }
+}
+function onClick(e) {
+  $("scenario").value = "";
+  $("story").hidden = true;
+  const p = [+e.latlng.lat.toFixed(6), +e.latlng.lng.toFixed(6)];
+  if (!origin || destination) { setPoints(p, null); $("hint").textContent = "Now click the destination."; }
+  else { setPoints(origin, p); run(); }
+}
+mapA.on("click", onClick); mapB.on("click", onClick);
+
+async function loadScenarios() {
+  const list = await (await fetch("/api/scenarios")).json();
+  for (const s of list) {
+    const o = document.createElement("option"); o.value = s.id; o.textContent = s.title; $("scenario").appendChild(o);
+  }
+  SCEN = Object.fromEntries(list.map((s) => [s.id, s]));
+  const first = new URLSearchParams(location.search).get("scenario") || "highline-enter-exit";
+  $("scenario").value = first;
+  applyScenario(first);
+}
+
+async function applyScenario(id) {
+  const s = SCEN[id]; if (!s) return;
+  const p = s.params || {};
+  $("prefer").value = p.prefer || "none"; $("profile").value = p.profile || "walk";
+  $("olevel").value = p.origin_level || "auto"; $("dlevel").value = p.destination_level || "auto";
+  $("baseMode").value = (s.baseline_failure && s.baseline_failure.mode) || "standard";
+  setPoints(s.origin, s.destination);
+  $("hint").textContent = "Running scenario…";
+  const r = await (await fetch(`/api/scenarios/${id}`)).json();
+  window.LAST = r.results;
+  draw(r.results[$("baseMode").value], r.results.elevation_aware, r);
+  $("hint").textContent = "Click the map to try your own points.";
+}
+$("scenario").addEventListener("change", (e) => e.target.value && applyScenario(e.target.value));
+$("go").addEventListener("click", run);
+$("baseMode").addEventListener("change", () => {
+  if ($("scenario").value && window.LAST) draw(window.LAST[$("baseMode").value], window.LAST.elevation_aware, null, true);
+  else run();
+});
+
+async function run() {
+  if (!origin || !destination) return;
+  $("hint").textContent = "Routing…";
+  const q = new URLSearchParams({
+    origin: origin.join(","), destination: destination.join(","),
+    prefer: $("prefer").value, profile: $("profile").value,
+    origin_level: $("olevel").value, destination_level: $("dlevel").value,
+  });
+  const r = await (await fetch(`/api/compare?${q}`)).json();
+  window.LAST = r;
+  $("hint").textContent = "Click the map to set a new origin.";
+  draw(r[$("baseMode").value], r.elevation_aware, null);
+}
+
+function draw(base, aware, scenario, keepStory) {
+  layers.forEach((l) => l.remove()); layers = [];
+  const planar = $("baseMode").value === "planar2d";
+  $("baseTitle").textContent = planar ? "Naive 2D (planar)" : "Standard 2D (OSM topology)";
+  $("baseDesc").textContent = planar ? "every crossing is a junction" : "like ORS / GraphHopper";
+  panel("A", mapA, base, "#d1495b");
+  panel("B", mapB, aware, "#2463eb");
+  chart(base, aware);
+  if (!keepStory) story(scenario);
+  const all = [base, aware].filter((r) => r && r.route)
+    .flatMap((r) => r.route.features.filter((f) => f.geometry.type === "LineString")
+      .flatMap((f) => f.geometry.coordinates.map(([x, y]) => [y, x])));
+  if (all.length) {
+    syncing = true;
+    for (const m of [mapA, mapB]) { m.invalidateSize(); m.fitBounds(all, { padding: [30, 30], animate: false }); }
+    syncing = false;
+  }
+}
+
+function panel(k, map, r, accent) {
+  for (const part of ["warn", "stats", "classes", "cues"]) $(part + k).innerHTML = "";
+  if (!r) return;
+  if (r.error) { $("warn" + k).innerHTML = `<div class="warn">${esc(r.error)}</div>`; return; }
+  for (const f of r.route.features) {
+    if (f.geometry.type !== "LineString") continue;
+    const c = f.properties.class;
+    layers.push(L.polyline(f.geometry.coordinates.map(([x, y]) => [y, x]), {
+      color: CLASS_COLORS[c] || accent, weight: ["stairs", "elevator", "ramp"].includes(c) ? 10 : 6,
+      opacity: 0.9, dashArray: c === "underpass" ? "4 6" : null,
+    }).bindTooltip(`${esc(c)}${f.properties.name ? " · " + esc(f.properties.name) : ""} · ${f.properties.length_m} m · ${f.properties.ele_start_m} → ${f.properties.ele_end_m} m`).addTo(map));
+  }
+  for (const f of r.route.features) {
+    if (f.geometry.type !== "Point") continue;
+    const [x, y] = f.geometry.coordinates;
+    layers.push(L.circleMarker([y, x], { radius: 4, color: "#111", weight: 1, fillColor: "#fff", fillOpacity: 1 })
+      .bindTooltip(esc(f.properties.cue)).addTo(map));
+  }
+  const s = r.summary;
+  $("stats" + k).innerHTML = [
+    [`${(s.distance_m / 1000).toFixed(2)} km`, "distance"], [`${Math.round(s.duration_s / 60)} min`, "est. time"],
+    [`+${s.ascent_m} / −${s.descent_m} m`, "ascent / descent"], [`${s.min_elevation_m} to ${s.max_elevation_m} m`, "elevation range"],
+  ].map(([v, l]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+  $("classes" + k).innerHTML = Object.entries(s.length_by_class_m)
+    .map(([c, m]) => `<span class="chip" style="background:${CLASS_COLORS[c] || "#999"}">${esc(c)} ${Math.round(m)} m</span>`).join("");
+  if (r.warnings && r.warnings.length) $("warn" + k).innerHTML = r.warnings.map((w) => `<div class="warn">${esc(w)}</div>`).join("");
+  $("cues" + k).innerHTML = r.cues.map((c) => `<li><span class="d">${Math.round(c.distance_m)} m</span>${esc(c.text)}</li>`).join("");
+}
+
+function chart(base, aware) {
+  const svg = $("chart"); svg.innerHTML = "";
+  const series = [];
+  if (aware && aware.elevation_profile) series.push({ pts: aware.elevation_profile, key: "terrain_m", color: "#b9b6ab", dash: "3 4" });
+  if (base && base.elevation_profile) series.push({ pts: base.elevation_profile, key: "elevation_m", color: "#d1495b" });
+  if (aware && aware.elevation_profile) series.push({ pts: aware.elevation_profile, key: "elevation_m", color: "#2463eb" });
+  if (!series.length) return;
+  const W = 1000, H = 220, P = 40;
+  const xs = series.flatMap((s) => s.pts.map((p) => p.distance_m));
+  const ys = series.flatMap((s) => s.pts.map((p) => p[s.key]));
+  const xmax = Math.max(...xs) || 1, ymin = Math.min(0, ...ys) - 1, ymax = Math.max(...ys) + 3;
+  const X = (d) => P + (d / xmax) * (W - P - 10), Y = (e) => H - 22 - ((e - ymin) / (ymax - ymin)) * (H - 40);
+  let g = "";
+  const step = ymax - ymin > 30 ? 10 : 5;
+  for (let e = Math.ceil(ymin / step) * step; e <= ymax; e += step) {
+    g += `<line x1="${P}" x2="${W}" y1="${Y(e)}" y2="${Y(e)}" stroke="${e === 0 ? "#999" : "#eee"}" ${e === 0 ? 'stroke-dasharray="2 3"' : ""}/>`;
+    g += `<text x="4" y="${Y(e) + 4}" font-size="11" fill="#888">${e} m</text>`;
+  }
+  for (const s of series) {
+    const d = s.pts.map((p, i) => `${i ? "L" : "M"}${X(p.distance_m).toFixed(1)},${Y(p[s.key]).toFixed(1)}`).join("");
+    g += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2.2" ${s.dash ? `stroke-dasharray="${s.dash}"` : ""} vector-effect="non-scaling-stroke"/>`;
+  }
+  g += `<text x="${W - 4}" y="${H - 6}" text-anchor="end" font-size="11" fill="#888">${Math.round(xmax)} m along route</text>`;
+  svg.innerHTML = g;
+}
+
+function story(sc) {
+  const el = $("story");
+  if (!sc) { el.hidden = true; return; }
+  el.hidden = false;
+  const checks = sc.checks.map((c) => `<li class="${c.passed ? "ok" : "bad"}">${c.passed ? "✓" : "✗"} <code>${esc(c.check)}</code>: ${esc(typeof c.detail === "string" ? c.detail : JSON.stringify(c.detail))}</li>`).join("");
+  const bf = sc.baseline_failure
+    ? `<p style="margin:6px 0 0"><b>Baseline (${esc(sc.baseline_failure.mode)}):</b> ${esc(sc.baseline_failure.note)} <span class="${sc.baseline_failure.reproduced ? "bad" : "ok"}">${sc.baseline_failure.reproduced ? "Reproduced" : "Not reproduced"}: ${esc(sc.baseline_failure.detail)}</span></p>` : "";
+  el.innerHTML = `<b>${esc(sc.title)}.</b> ${esc(sc.story)}${sc.expected_to_fail ? " <i>(known limitation, expected to fail)</i>" : ""}${bf}<ul>${checks}</ul>`;
+}
+loadScenarios();
+</script>
+</body>
+</html>
